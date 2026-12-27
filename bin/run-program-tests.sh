@@ -43,6 +43,7 @@ run_program() {
         exec 3<> "${pipes}/calls" 4<> "${pipes}/replies"
         while IFS= read -r call <&3; do
             echo "${call}" >> "${work_dir}/received"
+            case "${call}" in @*) continue ;; esac
             printf '%b\n' "$1" >&4
         done
     ) &
