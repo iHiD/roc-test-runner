@@ -3,7 +3,7 @@
 #
 #   awk -f preprocess.awk *.roc
 #
-# Each of a world's functions has a twin that takes the line, such as move_at!(line),
+# Each of the library's functions has a twin that takes the line, such as move_at!(line),
 # and the script rewrites Maze.move!() on line 7 of main.roc into Maze.move_at!(7).
 # It changes main.roc where it is, and no line of it moves.
 

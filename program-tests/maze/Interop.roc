@@ -8,7 +8,7 @@ import pf.System
 Interop :: [].{
 
 	## Sends one call with the line of the program that made it, and returns the reply's value.
-	## It stops the program if the engine replies with an error, or says the scenario is complete.
+	## It stops the program if the caller replies with an error, or says the run is complete.
 	exec! : Str, U64, List(Str) => Str
 	exec! = |name, line, args| {
 		call = Str.join_with([name, line.to_str()].concat(args), "\t")
@@ -29,7 +29,7 @@ Interop :: [].{
 }
 
 # A Roc program has nowhere to keep an open file between two calls, so each call opens both pipes.
-# The engine keeps its own ends open, so nothing is lost between two calls.
+# The caller keeps its own ends open, so nothing is lost between two calls.
 send! = |call| {
 	calls = Env.var_str!(OsStr.from_str("INTEROP_CALLS"))?
 	replies = Env.var_str!(OsStr.from_str("INTEROP_REPLIES"))?
