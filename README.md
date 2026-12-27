@@ -96,3 +96,24 @@ Other errors returned from `main!` are printed by the platform and also exit wit
 Other nonzero exits, runtime crashes, and compilation failures are reported as errors.
 Test apps should include the case description and expected/actual values in failure messages.
 The runner builds into a temporary directory, so it never writes an executable into the learner's solution directory.
+
+## Run a program
+
+A caller that runs one program several times builds it once, so building and running are two scripts.
+
+`./bin/build-program.sh <program-dir>` builds `main.roc` in that folder, along with the modules it imports, and leaves the program in the folder as `program`.
+It uses Roc's default `dev` backend, which compiles fastest.
+The compiler's errors and warnings go to the error output.
+The script exits with 0 if the program built, with or without warnings, and with 1 if it has an error.
+A program can use the platforms and packages that the image holds, at the exact URLs in `dependencies/`, because the container has no network access.
+
+If the folder holds a `preprocess.awk`, the script first checks the code as it was written, so every error and warning shows the program's own text.
+It then copies the `.roc` files to `build/` in the folder, runs `awk -f preprocess.awk -- *.roc` there, and builds what the awk script left.
+A library uses this to add the line number to each call, because Roc gives a function no way to learn the line it was called from.
+
+`./bin/run-program.sh <program-dir>` runs that program once.
+The caller sets `INTEROP_CALLS` and `INTEROP_REPLIES` to the paths of two named pipes before it starts the script.
+The program inherits them, and its library uses them to send each call to the caller and read the reply.
+The program's output, error output and exit code are its own.
+
+`./bin/run-tests-in-docker.sh` also runs `bin/run-program-tests.sh`, which builds and runs the programs in `program-tests/` with a stand-in for the caller.
