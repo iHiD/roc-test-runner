@@ -20,8 +20,10 @@ runs=0
 # $1: program folder
 build_program() {
     program_dir="${work_dir}/$(basename "$1")"
-    cp -r "$1" "${program_dir}"
-    bin/build-program.sh "${program_dir}" > "${work_dir}/build-stdout" 2> "${work_dir}/build-stderr"
+    cp -R -L "$1" "${program_dir}"
+    : > "${work_dir}/build-calls"
+    INTEROP_CALLS="${work_dir}/build-calls" \
+        bin/build-program.sh "${program_dir}" > "${work_dir}/build-stdout" 2> "${work_dir}/build-stderr"
     build_exit_code=$?
 }
 
@@ -42,6 +44,7 @@ run_program() {
     (
         exec 3<> "${pipes}/calls" 4<> "${pipes}/replies"
         while IFS= read -r call <&3; do
+            [[ "${call}" == "@tests_ended" ]] && break
             echo "${call}" >> "${work_dir}/received"
             case "${call}" in @*) continue ;; esac
             printf '%b\n' "$1" >&4
@@ -51,7 +54,8 @@ run_program() {
 
     wait "${program}"
     program_exit_code=$?
-    kill "${caller}" 2> /dev/null
+    # The program's last events may still be in the pipe, so the caller reads up to this line before it stops.
+    printf '@tests_ended\n' > "${pipes}/calls"
     wait "${caller}" 2> /dev/null
 }
 
@@ -77,13 +81,13 @@ check "maze: output" "$(cat "${work_dir}/output")" "Finished"
 
 echo "maze: a failed call stops the program"
 run_program 'error\tYou walked into a wall'
-check "maze, failed call: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched programs.stdout,move 7,"
+check "maze, failed call: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched programs.stdout programs.structured_errors,move 7,"
 check "maze, failed call: exit code" "${program_exit_code}" 1
 check "maze, failed call: output" "$(cat "${work_dir}/output")" ""
 
 echo "maze: a done reply ends the program"
 run_program 'done'
-check "maze, done: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched programs.stdout,move 7,"
+check "maze, done: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched programs.stdout programs.structured_errors,move 7,"
 check "maze, done: exit code" "${program_exit_code}" 0
 check "maze, done: output" "$(cat "${work_dir}/output")" ""
 
@@ -97,6 +101,12 @@ grep -q "main.roc:6:" "${work_dir}/build-stderr" || {
     exit_code=1
 }
 
+echo "does-not-compile: the build sends each error as an event"
+check "does-not-compile: first event" "$(sed -n 2p "${work_dir}/build-calls" | cut -f 1-8 | tr '\t' ',')" \
+    "@error_raised,compile,6,missing method,The value before this + operator has a type that doesn't have a plus method.,file,main.roc,start_column"
+check "does-not-compile: columns" "$(sed -n 2p "${work_dir}/build-calls" | cut -f 9-13 | tr '\t' ',')" "15,end_line,6,end_column,24"
+check "does-not-compile: events" "$(grep -c '^@error_raised' "${work_dir}/build-calls")" 2
+
 echo "does-not-compile: a program that wasn't built doesn't run"
 run_program 'ok'
 check "does-not-compile: exit code" "${program_exit_code}" 1
@@ -104,5 +114,30 @@ grep -q "Run bin/build-program.sh first" "${work_dir}/output" || {
     echo "does-not-compile: the output doesn't say that the program wasn't built"
     exit_code=1
 }
+
+echo "syntax-error: the build sends only the first syntax error"
+build_program program-tests/syntax-error
+check "syntax-error: build exit code" "${build_exit_code}" 1
+check "syntax-error: events" "$(grep '^@error_raised' "${work_dir}/build-calls" | cut -f 1-4 | tr '\t\n' ',;')" \
+    "@error_raised,syntax,7,expected call argument end;"
+
+echo "crash: runtime errors are sent after the calls before them"
+build_program program-tests/crash
+check "crash: build exit code" "${build_exit_code}" 0
+CRASH_KIND=crash run_program 'ok'
+check "crash, crash: calls" "$(tr '\n\t' ';,' < "${work_dir}/received")" \
+    '@launched,programs.stdout,programs.structured_errors;move,11;@error_raised,runtime,,,The maze is too\tdark;'
+check "crash, crash: exit code" "${program_exit_code}" 1
+grep -q "ROC CRASHED" "${work_dir}/output" || { echo "crash, crash: the output has no crash message"; exit_code=1; }
+CRASH_KIND=error run_program 'ok'
+check "crash, error: calls" "$(tr '\n\t' ';,' < "${work_dir}/received")" \
+    '@launched,programs.stdout,programs.structured_errors;move,11;@error_raised,runtime,,TooDark,TooDark("very dark");'
+check "crash, error: exit code" "${program_exit_code}" 1
+CRASH_KIND=overflow run_program 'ok'
+check "crash, overflow: error" "$(grep '^@error_raised' "${work_dir}/received" | cut -f 1-4 | tr '\t' ',')" "@error_raised,runtime,,StackOverflow"
+check "crash, overflow: exit code" "${program_exit_code}" 139
+run_program 'ok'
+check "crash, no error: calls" "$(tr '\n\t' ';,' < "${work_dir}/received")" '@launched,programs.stdout,programs.structured_errors;move,11;'
+check "crash, no error: exit code" "${program_exit_code}" 0
 
 exit ${exit_code}

@@ -20,8 +20,10 @@ if [[ -z "$1" ]]; then
 fi
 
 if [ -n "${INTEROP_CALLS:-}" ]; then
-    printf '@launched\tprograms.stdout\n' > "${INTEROP_CALLS}"
+    printf '@launched\tprograms.stdout\tprograms.structured_errors\n' > "${INTEROP_CALLS}"
 fi
+
+base_dir=$(builtin cd "${BASH_SOURCE%/*}/.." || exit; pwd)
 
 cd "$1" || exit 1
 mkdir -p build || exit 1
@@ -32,8 +34,19 @@ compile() {
     status=$?
     if (( status != 0 && status != 2 )); then
         printf '%s\n' "$output" >&2
+        send_errors
         exit 1
     fi
+}
+
+# Sends each error in the compiler's output as an @error_raised event.
+# `roc check` reports syntax and type errors in the same way, but `roc fmt --check` only parses,
+# so a file it can't parse has a syntax error.
+send_errors() {
+    [ -n "${INTEROP_CALLS:-}" ] || return
+    local kind=compile
+    roc fmt --check main.roc 2>&1 | grep -q 'ParsingFailed' && kind=syntax
+    printf '%s\n' "$output" | awk -v kind="${kind}" -f "${base_dir}/bin/compile-errors.awk" >> "${INTEROP_CALLS}"
 }
 
 if [[ -f preprocess.awk ]]; then

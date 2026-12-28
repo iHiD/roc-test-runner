@@ -116,6 +116,16 @@ The caller sets `INTEROP_CALLS` and `INTEROP_REPLIES` to the paths of two named 
 The program inherits them, and its library uses them to send each call to the caller and read the reply.
 The program's output, error output and exit code are its own.
 
-`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's feature: `@launched`, then `programs.stdout`, separated by tabs.
+`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `programs.stdout` and `programs.structured_errors`, separated by tabs.
 
 `./bin/run-tests-in-docker.sh` also runs `bin/run-program-tests.sh`, which builds and runs the programs in `program-tests/` with a stand-in for the caller.
+
+### Errors
+
+If the code doesn't compile, `bin/build-program.sh` sends one `@error_raised` event on the calls pipe for each error in the compiler's report, with its title as the type and its first paragraph as the message.
+`bin/compile-errors.awk` reads the report, and takes the columns from the report's header and the carets under the code.
+`roc check` reports syntax errors in the same way as type errors, but `roc fmt --check` only parses, so if it fails to parse the file, the errors have the kind `syntax` and only the first is sent.
+
+`bin/run-program.sh` passes the program's error output through `bin/stderr-relay.awk`, which sends a runtime error for a `crash` or a failed check (`[ROC CRASHED] Integer addition overflowed`), for an error returned from `main!` (with its tag as the type), and for a stack overflow, which kills the program with a signal and prints nothing.
+Roc reports no line for a runtime error, so the line is empty.
+The relay also passes all the text on to the error output, and the script exits with the program's exit code.
