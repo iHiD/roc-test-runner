@@ -20,7 +20,7 @@ runs=0
 # $1: program folder
 build_program() {
     program_dir="${work_dir}/$(basename "$1")"
-    cp -r "$1" "${program_dir}"
+    cp -R -L "$1" "${program_dir}"
     bin/build-program.sh "${program_dir}" > "${work_dir}/build-stdout" 2> "${work_dir}/build-stderr"
     build_exit_code=$?
 }
@@ -42,6 +42,7 @@ run_program() {
     (
         exec 3<> "${pipes}/calls" 4<> "${pipes}/replies"
         while IFS= read -r call <&3; do
+            [[ "${call}" == "@tests_ended" ]] && break
             echo "${call}" >> "${work_dir}/received"
             case "${call}" in @*) continue ;; esac
             printf '%b\n' "$1" >&4
@@ -51,7 +52,8 @@ run_program() {
 
     wait "${program}"
     program_exit_code=$?
-    kill "${caller}" 2> /dev/null
+    # The program's last events may still be in the pipe, so the caller reads up to this line before it stops.
+    printf '@tests_ended\n' > "${pipes}/calls"
     wait "${caller}" 2> /dev/null
 }
 
@@ -77,15 +79,23 @@ check "maze: output" "$(cat "${work_dir}/output")" "Finished"
 
 echo "maze: a failed call stops the program"
 run_program 'error\tYou walked into a wall'
-check "maze, failed call: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched programs.stdout,move 7,"
+check "maze, failed call: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched programs.stdout programs.executed_lines,@line_started 7,move 7,"
 check "maze, failed call: exit code" "${program_exit_code}" 1
 check "maze, failed call: output" "$(cat "${work_dir}/output")" ""
 
 echo "maze: a done reply ends the program"
 run_program 'done'
-check "maze, done: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched programs.stdout,move 7,"
+check "maze, done: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched programs.stdout programs.executed_lines,@line_started 7,move 7,"
 check "maze, done: exit code" "${program_exit_code}" 0
 check "maze, done: output" "$(cat "${work_dir}/output")" ""
+
+echo "lines: each line as it runs, and each name as it gets its value"
+build_program program-tests/lines
+check "lines: build exit code" "${build_exit_code}" 0
+run_program 'ok'
+diff "${work_dir}/received" program-tests/lines/expected_calls.txt || exit_code=1
+check "lines: exit code" "${program_exit_code}" 0
+check "lines: output" "$(cat "${work_dir}/output")" ""
 
 echo "does-not-compile: the compiler's error comes back from the build"
 build_program program-tests/does-not-compile
