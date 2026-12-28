@@ -1,0 +1,5 @@
+@launched	programs.stdout	programs.stdout_per_line
+@stdout_written	7	tab\there, 
+move	8
+@stdout_written	9	back\\slash é\n
+@stdout_written	10	named\n
