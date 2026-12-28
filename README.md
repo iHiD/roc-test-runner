@@ -107,8 +107,9 @@ The compiler's errors and warnings go to the error output.
 The script exits with 0 if the program built, with or without warnings, and with 1 if it has an error.
 A program can use the platforms and packages that the image holds, at the exact URLs in `dependencies/`, because the container has no network access.
 
-If the folder holds a `preprocess.awk`, the script first checks the code as it was written, so every error and warning shows the program's own text.
-It then copies the `.roc` files to `build/` in the folder, runs `awk -f preprocess.awk -- *.roc` there, and builds what the awk script left.
+The script first checks the code as it was written, so every error and warning shows the program's own text.
+It then copies the `.roc` files to `build/` in the folder and builds the copy.
+If the folder holds a `preprocess.awk`, the script runs `awk -f preprocess.awk -- *.roc` in `build/` before it builds.
 A library uses this to add the line number to each call, because Roc gives a function no way to learn the line it was called from.
 
 `./bin/run-program.sh <program-dir>` runs that program once.
@@ -116,6 +117,34 @@ The caller sets `INTEROP_CALLS` and `INTEROP_REPLIES` to the paths of two named 
 The program inherits them, and its library uses them to send each call to the caller and read the reply.
 The program's output, error output and exit code are its own.
 
-`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's feature: `@launched`, then `programs.stdout`, separated by tabs.
+`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then each feature, separated by tabs.
+The build sends every feature the runner has, and the run sends the ones the program was built with, which the build leaves in the folder as `program-features`.
 
 `./bin/run-tests-in-docker.sh` also runs `bin/run-program-tests.sh`, which builds and runs the programs in `program-tests/` with a stand-in for the caller.
+
+### Lines
+
+The build adds a line call in front of each statement of the copy of `main.roc`, so the program reports each line as it runs (`@line_started`) and each name as it gets its value (`@variable_changed`).
+Roc needs no separator between two statements on one line, so `bin/trace.awk` puts the calls on the statements' own lines, and no line moves:
+
+```
+main! = |_args| {                   worlds_main! = |_args| {
+    total = double(2)                   dbg Worlds.line(6) total = double(2)
+    Maze.move!()                        dbg Worlds.changed(6, "total", total) dbg Worlds.line(7) Maze.move!()
+```
+
+- `dbg` works in pure functions too, so their lines are traced like the others, in the order they run.
+  basic-cli prints each `dbg` to the error output, and `bin/stderr-relay.awk` turns those lines into events.
+  To keep the world calls in order with them, `bin/run-program.sh` points the program's `INTEROP_CALLS` at its error output, and the relay passes the calls on to the calls pipe.
+  The relay also passes any other text on to the error output.
+- After 10,000 lines, the relay sends `@lines_stopped` and drops the line and variable events.
+- `bin/trace.awk` reads the code as text, by its brackets and indentation.
+  It traces the bodies of functions, and leaves top-level values alone, because Roc works them out while it compiles.
+  A function's parameters, a `for` loop's names and a `match` branch's names are reported before the body's first statement.
+  A `match` branch on one line, and a function whose body is one line, get a block of their own, as in `Ok(x) => { dbg Worlds.line(9) x }`.
+- Values come from `Str.inspect`, so a number with no type shows as `2.0`, as the program's own `to_str()` shows it.
+- basic-cli ends a program that used `dbg` with the exit code 1.
+  So the traced copy renames the program's `main!` to `worlds_main!`, and adds a `main!` at the end that calls it and then ends the program with the exit code 0, through `Worlds.finish!` in `program-lib/Worlds.roc`.
+- The traced copy is built with `--opt=dev`.
+  If it doesn't compile, the script traces it again without the lines the compiler names and the line above each.
+  If that fails too, it builds the copy without tracing, and leaves `programs.executed_lines` out of `program-features`.

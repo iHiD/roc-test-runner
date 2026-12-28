@@ -1,0 +1,18 @@
+@launched	programs.stdout	programs.executed_lines
+@line_started	11
+@variable_changed	5	n	1.0
+@line_started	6
+@variable_changed	6	twice	2.0
+@line_started	7
+@variable_changed	11	steps	2.0
+@line_started	12
+@variable_changed	12	i	1.0
+@line_started	13
+move	13
+@variable_changed	12	i	2.0
+@line_started	13
+move	13
+@line_started	15
+turn_left	15
+turn_left	15
+@line_started	16

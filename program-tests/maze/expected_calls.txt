@@ -1,4 +1,9 @@
-@launched	programs.stdout
+@launched	programs.stdout	programs.executed_lines
+@line_started	7
 move	7
+@line_started	8
 can_move	8
+@line_started	9
 turn_left	9
+@line_started	11
+@line_started	12
