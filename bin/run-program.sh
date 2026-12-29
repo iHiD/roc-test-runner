@@ -48,7 +48,7 @@ if [[ -n "${calls}" ]] && grep -q 'programs.executed_lines' program-features 2> 
     calls=/dev/stderr
 fi
 
-# The relay passes any other text on to the error output, and exits with the program's exit code.
+# The relay also sends each runtime error, passes any other text on to the error output, and exits with the program's exit code.
 # The program's own output is left as it is.
 exec 3>&1
 {

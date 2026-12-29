@@ -1,6 +1,6 @@
 # bin/run-program.sh passes the program's error output through this script.
 # It writes the world calls and events to its own output, which goes to the calls pipe, and prints any other line
-# to the error output as it was.
+# to the error output as it was. It also sends an event for each runtime error, at the last line that started.
 # The last line it reads is "[WORLDS EXIT] <code>", which run-program.sh adds with the program's exit code,
 # and the script exits with that code.
 
@@ -9,12 +9,29 @@ BEGIN {
 	limit = 10000
 }
 
+function escape(text) {
+	gsub(/\\/, "\\\\", text)
+	gsub(/\t/, "\\t", text)
+	gsub(/\r/, "\\r", text)
+	gsub(/\n/, "\\n", text)
+	return text
+}
+
 function send(event) {
 	print event
 }
 
+# `line` stays empty until a line starts, as it does in a program without tracing.
+function runtime_error(type, message) {
+	send("@error_raised\truntime\t" line "\t" escape(type) "\t" escape(message))
+}
+
 /^\[WORLDS EXIT\] [0-9]+$/ {
 	exit_code = $3 + 0
+	# A program that dies from a signal prints nothing. In Roc that is almost always a stack overflow.
+	if (exit_code == 139 || exit_code == 135) {
+		runtime_error("StackOverflow", "The program ran out of stack space. A function probably called itself too many times.")
+	}
 	next
 }
 
@@ -33,6 +50,7 @@ function send(event) {
 		if (++lines_started > limit) {
 			send("@lines_stopped\t" line)
 			stopped = 1
+			line = ""
 			next
 		}
 		line = substr(event, length("@line_started\t") + 1)
@@ -45,6 +63,19 @@ function send(event) {
 /^[a-z_][a-z0-9_]*\t[0-9]*(\t|$)/ || /^@[a-z_]+(\t|$)/ {
 	send($0)
 	next
+}
+
+# A `crash`, or a failed check such as an integer overflow: "[ROC CRASHED] Integer addition overflowed".
+/^\[ROC CRASHED\] / {
+	runtime_error("", substr($0, length("[ROC CRASHED] ") + 1))
+}
+
+# An error returned from main!: "Program exited with error: Oops("bad")". Its tag is the type.
+/^Program exited with error: / {
+	message = substr($0, length("Program exited with error: ") + 1)
+	type = message
+	sub(/[^A-Za-z0-9_].*$/, "", type)
+	runtime_error(type, message)
 }
 
 { print > "/dev/stderr" }
