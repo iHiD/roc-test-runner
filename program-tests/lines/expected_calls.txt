@@ -1,4 +1,4 @@
-@launched	programs.stdout	programs.executed_lines
+@launched	programs.stdout	programs.structured_errors	programs.executed_lines	programs.stdout_per_line
 @line_started	11
 @variable_changed	5	n	1.0
 @line_started	6

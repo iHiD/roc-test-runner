@@ -117,7 +117,6 @@ The caller sets `INTEROP_CALLS` and `INTEROP_REPLIES` to the paths of two named 
 The program inherits them, and its library uses them to send each call to the caller and read the reply.
 The program's output, error output and exit code are its own.
 
-<<<<<<< HEAD
 `bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then each feature, separated by tabs.
 The build sends every feature the runner has, and the run sends the ones the program was built with, which the build leaves in the folder as `program-features`.
 
@@ -137,7 +136,7 @@ main! = |_args| {                   worlds_main! = |_args| {
 - `dbg` works in pure functions too, so their lines are traced like the others, in the order they run.
   basic-cli prints each `dbg` to the error output, and `bin/stderr-relay.awk` turns those lines into events.
   To keep the world calls in order with them, `bin/run-program.sh` points the program's `INTEROP_CALLS` at its error output, and the relay passes the calls on to the calls pipe.
-  The relay also passes any other text on to the error output.
+  The relay also passes any other text on to the error output, and the script exits with the program's exit code.
 - After 10,000 lines, the relay sends `@lines_stopped` and drops the line and variable events.
 - `bin/trace.awk` reads the code as text, by its brackets and indentation.
   It traces the bodies of functions, and leaves top-level values alone, because Roc works them out while it compiles.
@@ -149,10 +148,7 @@ main! = |_args| {                   worlds_main! = |_args| {
 - The traced copy is built with `--opt=dev`.
   If it doesn't compile, the script traces it again without the lines the compiler names and the line above each.
   If that fails too, it builds the copy without tracing, and leaves `programs.executed_lines` out of `program-features`.
-=======
-`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `programs.stdout` and `programs.structured_errors`, separated by tabs.
-
-`./bin/run-tests-in-docker.sh` also runs `bin/run-program-tests.sh`, which builds and runs the programs in `program-tests/` with a stand-in for the caller.
+  The script tries the copy with `WorldsStdout.roc` and tracing first, then with only one of them, then with neither.
 
 ### Errors
 
@@ -161,6 +157,13 @@ If the code doesn't compile, `bin/build-program.sh` sends one `@error_raised` ev
 `roc check` reports syntax errors in the same way as type errors, but `roc fmt --check` only parses, so if it fails to parse the file, the errors have the kind `syntax` and only the first is sent.
 
 `bin/run-program.sh` passes the program's error output through `bin/stderr-relay.awk`, which sends a runtime error for a `crash` or a failed check (`[ROC CRASHED] Integer addition overflowed`), for an error returned from `main!` (with its tag as the type), and for a stack overflow, which kills the program with a signal and prints nothing.
-Roc reports no line for a runtime error, so the line is empty.
-The relay also passes all the text on to the error output, and the script exits with the program's exit code.
->>>>>>> origin/structured-errors
+Roc reports no line for a runtime error, so the error gets the last line that started, or an empty line if the program isn't traced.
+
+### Prints
+
+The copy in `build/` imports `program-lib/WorldsStdout.roc` in place of basic-cli's `Stdout`: `import pf.Stdout` becomes `import WorldsStdout as Stdout`, and `import pf.Stdout as Out` becomes `import WorldsStdout as Out`.
+Each of its functions (`line!`, `write!` and `write_bytes!`) sends `@stdout_written` with the line and the text on the calls pipe, and then prints as basic-cli's does.
+`WorldsStdout.roc` has a twin of each function that takes the line first, such as `line_at!`, so a world's `preprocess.awk` rewrites `Stdout.line!(x)` on line 9 into `Stdout.line_at!(9, x)`.
+Without a `preprocess.awk`, the events have an empty line.
+If the copy doesn't compile with `WorldsStdout.roc`, the script builds it with basic-cli's `Stdout`, and leaves `programs.stdout_per_line` out of `program-features`.
+With tracing, `WorldsStdout.roc` writes its events to the error output, as the world calls do, because `INTEROP_CALLS` points there.

@@ -81,13 +81,13 @@ check "maze: output" "$(cat "${work_dir}/output")" "Finished"
 
 echo "maze: a failed call stops the program"
 run_program 'error\tYou walked into a wall'
-check "maze, failed call: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched programs.stdout programs.structured_errors,move 7,"
+check "maze, failed call: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched programs.stdout programs.structured_errors programs.executed_lines programs.stdout_per_line,@line_started 7,move 7,"
 check "maze, failed call: exit code" "${program_exit_code}" 1
 check "maze, failed call: output" "$(cat "${work_dir}/output")" ""
 
 echo "maze: a done reply ends the program"
 run_program 'done'
-check "maze, done: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched programs.stdout programs.structured_errors,move 7,"
+check "maze, done: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched programs.stdout programs.structured_errors programs.executed_lines programs.stdout_per_line,@line_started 7,move 7,"
 check "maze, done: exit code" "${program_exit_code}" 0
 check "maze, done: output" "$(cat "${work_dir}/output")" ""
 
@@ -98,6 +98,14 @@ run_program 'ok'
 diff "${work_dir}/received" program-tests/lines/expected_calls.txt || exit_code=1
 check "lines: exit code" "${program_exit_code}" 0
 check "lines: output" "$(cat "${work_dir}/output")" ""
+
+echo "prints: each print sends its text and line, and still reaches stdout"
+build_program program-tests/prints
+check "prints: build exit code" "${build_exit_code}" 0
+run_program 'ok'
+diff "${work_dir}/received" program-tests/prints/expected_calls.txt || exit_code=1
+check "prints: exit code" "${program_exit_code}" 0
+check "prints: output" "$(cat "${work_dir}/output")" "$(printf 'tab\there, back\\slash é\nnamed')"
 
 echo "does-not-compile: the compiler's error comes back from the build"
 build_program program-tests/does-not-compile
@@ -134,18 +142,18 @@ build_program program-tests/crash
 check "crash: build exit code" "${build_exit_code}" 0
 CRASH_KIND=crash run_program 'ok'
 check "crash, crash: calls" "$(tr '\n\t' ';,' < "${work_dir}/received")" \
-    '@launched,programs.stdout,programs.structured_errors;move,11;@error_raised,runtime,,,The maze is too\tdark;'
+    '@launched,programs.stdout,programs.structured_errors,programs.executed_lines,programs.stdout_per_line;@line_started,11;move,11;@line_started,12;@variable_changed,13,value,"crash";@line_started,13;@variable_changed,12,kind,"crash";@line_started,16;@line_started,17;@error_raised,runtime,17,,The maze is too\tdark;'
 check "crash, crash: exit code" "${program_exit_code}" 1
 grep -q "ROC CRASHED" "${work_dir}/output" || { echo "crash, crash: the output has no crash message"; exit_code=1; }
 CRASH_KIND=error run_program 'ok'
 check "crash, error: calls" "$(tr '\n\t' ';,' < "${work_dir}/received")" \
-    '@launched,programs.stdout,programs.structured_errors;move,11;@error_raised,runtime,,TooDark,TooDark("very dark");'
+    '@launched,programs.stdout,programs.structured_errors,programs.executed_lines,programs.stdout_per_line;@line_started,11;move,11;@line_started,12;@variable_changed,13,value,"error";@line_started,13;@variable_changed,12,kind,"error";@line_started,16;@line_started,19;@error_raised,runtime,19,TooDark,TooDark("very dark");'
 check "crash, error: exit code" "${program_exit_code}" 1
 CRASH_KIND=overflow run_program 'ok'
 check "crash, overflow: error" "$(grep '^@error_raised' "${work_dir}/received" | cut -f 1-4 | tr '\t' ',')" "@error_raised,runtime,,StackOverflow"
 check "crash, overflow: exit code" "${program_exit_code}" 139
 run_program 'ok'
-check "crash, no error: calls" "$(tr '\n\t' ';,' < "${work_dir}/received")" '@launched,programs.stdout,programs.structured_errors;move,11;'
+check "crash, no error: calls" "$(tr '\n\t' ';,' < "${work_dir}/received")" '@launched,programs.stdout,programs.structured_errors,programs.executed_lines,programs.stdout_per_line;@line_started,11;move,11;@line_started,12;@line_started,14;@variable_changed,12,kind,"";@line_started,16;@line_started,23;'
 check "crash, no error: exit code" "${program_exit_code}" 0
 
 exit ${exit_code}

@@ -1,0 +1,11 @@
+@launched	programs.stdout	programs.structured_errors	programs.executed_lines	programs.stdout_per_line
+@line_started	7
+@stdout_written	7	tab\there, 
+@line_started	8
+move	8
+@line_started	9
+@stdout_written	9	back\\slash é\n
+@line_started	10
+@line_started	11
+@stdout_written	10	named\n
+@line_started	12
